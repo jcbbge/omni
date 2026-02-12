@@ -31,10 +31,9 @@ omni.emit({
   message: 'Connection refused on port 5432',
   data: {
     retryable: true,
-    max_retries: 3,
     invariants_violated: ['database_available'],
     proposed_actions: [
-      { type: 'tool_call', tool: 'restart_postgres', args: {} }
+      { type: 'tool_call', tool_name: 'restart_postgres', parameters: {} }
     ]
   }
 })
@@ -47,7 +46,7 @@ const errors = omni.query({ kind: 'error', since: '5m' })
 
 ```bash
 # Emit from the terminal
-omni emit "deploy started" --kind lifecycle --severity info
+omni emit "deploy started" --kind log --severity info
 
 # Stream events in real time
 omni tail
