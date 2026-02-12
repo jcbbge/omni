@@ -186,10 +186,12 @@ export class SQLiteAdapter implements StorageAdapter {
 
 
     if (filters.tags && filters.tags.length > 0) {
-      // Match events that contain ALL specified tags
+      // Match events that contain ALL specified tags (exact match via json_each)
       for (const tag of filters.tags) {
-        conditions.push("json_extract(tags, '$') LIKE ?");
-        params.push(`%${JSON.stringify(tag).slice(1, -1)}%`);
+        conditions.push(
+          "EXISTS (SELECT 1 FROM json_each(tags) WHERE json_each.value = ?)"
+        );
+        params.push(tag);
       }
     }
 

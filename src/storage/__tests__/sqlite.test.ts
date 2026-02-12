@@ -177,6 +177,66 @@ describe("SQLiteAdapter", () => {
     expect(results[0].event_id).toBe("tag1");
   });
 
+  test("tag query uses exact match — 'prod' does NOT match 'production'", async () => {
+    await adapter.write(
+      makeEvent({
+        event_id: "tag-production",
+        event: { kind: "log", severity: "info", message: "tagged production", tags: ["production"] },
+      })
+    );
+    await adapter.write(
+      makeEvent({
+        event_id: "tag-prod",
+        event: { kind: "log", severity: "info", message: "tagged prod", tags: ["prod", "deploy"] },
+      })
+    );
+
+    const results: OmniEvent[] = [];
+    for await (const e of adapter.query({ tags: ["prod"] })) {
+      results.push(e);
+    }
+    expect(results).toHaveLength(1);
+    expect(results[0].event_id).toBe("tag-prod");
+  });
+
+  test("tag query matches exact tag among multiple tags", async () => {
+    await adapter.write(
+      makeEvent({
+        event_id: "multi-tag",
+        event: { kind: "log", severity: "info", message: "multi", tags: ["deploy", "staging", "v2"] },
+      })
+    );
+
+    const results: OmniEvent[] = [];
+    for await (const e of adapter.query({ tags: ["staging"] })) {
+      results.push(e);
+    }
+    expect(results).toHaveLength(1);
+    expect(results[0].event_id).toBe("multi-tag");
+  });
+
+  test("tag query with multiple tags requires ALL tags present", async () => {
+    await adapter.write(
+      makeEvent({
+        event_id: "has-both",
+        event: { kind: "log", severity: "info", message: "both", tags: ["deploy", "prod"] },
+      })
+    );
+    await adapter.write(
+      makeEvent({
+        event_id: "has-one",
+        event: { kind: "log", severity: "info", message: "one", tags: ["deploy"] },
+      })
+    );
+
+    const results: OmniEvent[] = [];
+    for await (const e of adapter.query({ tags: ["deploy", "prod"] })) {
+      results.push(e);
+    }
+    expect(results).toHaveLength(1);
+    expect(results[0].event_id).toBe("has-both");
+  });
+
   test("listSessions returns distinct sessions with counts", async () => {
     await adapter.write(makeEvent({ event_id: "ls1", context: { workspace: "w1", session: "sess-1", phase: "build", actor: "builder" } }));
     await adapter.write(makeEvent({ event_id: "ls2", context: { workspace: "w1", session: "sess-1", phase: "build", actor: "builder" }, ts: new Date(Date.now() + 1000).toISOString() }));
