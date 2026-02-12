@@ -59,11 +59,10 @@ function readJsonFile<T>(path: string): T | null {
   }
 }
 
-/** Read project config from .omni.json next to .omni/ dir */
+/** Read project config from .omni/config.json */
 function loadProjectConfig(omniDir: string | null): ProjectConfig | null {
   if (!omniDir) return null;
-  const projectRoot = dirname(omniDir);
-  return readJsonFile<ProjectConfig>(join(projectRoot, ".omni.json"));
+  return readJsonFile<ProjectConfig>(join(omniDir, "config.json"));
 }
 
 /** Read global config from ~/.omni/config.json */
@@ -92,6 +91,19 @@ function generateMachineId(): string {
   const hostname = process.env.HOSTNAME || "unknown";
   return hostname.replace(/\.local$/, "").slice(0, 16);
 }
+
+/** Resolve DB path from project config or default */
+function resolveDbPath(omniDir: string | null, projectConfig: ProjectConfig | null): string {
+  // Check project config for explicit db_path
+  const configDbPath = projectConfig?.storage?.config?.db_path;
+  if (configDbPath && typeof configDbPath === "string" && omniDir) {
+    const projectRoot = dirname(omniDir);
+    return resolve(projectRoot, configDbPath);
+  }
+  // Default: .omni/db.sqlite
+  return omniDir ? join(omniDir, "db.sqlite") : join(process.cwd(), ".omni", "db.sqlite");
+}
+
 
 // =============================================================================
 // Config resolution — env vars > project config > global config > defaults
@@ -160,7 +172,7 @@ export function resolveConfig(opts: CreateConfigOpts = {}): ResolvedConfig {
     tags: projectConfig?.defaults?.tags ?? [],
     storage: {
       adapter: env.storageAdapter ?? "sqlite",
-      dbPath: omniDir ? join(omniDir, "omni.db") : join(process.cwd(), ".omni", "omni.db"),
+      dbPath: resolveDbPath(omniDir, projectConfig),
     },
   };
 

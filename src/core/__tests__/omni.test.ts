@@ -78,10 +78,10 @@ describe("resolveConfig", () => {
     expect(config.omniDir).toBe(omniDir);
   });
 
-  it("reads project config from .omni.json", () => {
+  it("reads project config from .omni/config.json", () => {
     mkdirSync(join(tempDir, ".omni"));
     writeFileSync(
-      join(tempDir, ".omni.json"),
+      join(tempDir, ".omni", "config.json"),
       JSON.stringify({
         schema_version: "2.0.0",
         workspace: "test-project",
@@ -99,7 +99,7 @@ describe("resolveConfig", () => {
   it("env vars override project config", () => {
     mkdirSync(join(tempDir, ".omni"));
     writeFileSync(
-      join(tempDir, ".omni.json"),
+      join(tempDir, ".omni", "config.json"),
       JSON.stringify({ schema_version: "2.0.0", workspace: "from-file" })
     );
     process.env.OMNI_WORKSPACE = "from-env";
