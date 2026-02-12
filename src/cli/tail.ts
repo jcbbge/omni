@@ -25,6 +25,7 @@ export async function tailCommand(args: string[]): Promise<void> {
 
   const omni = await createOmni();
   let lastEventId: string | null = null;
+  let lastSeenTs: string | null = null;
   let running = true;
 
   // Graceful shutdown on Ctrl+C
@@ -38,11 +39,21 @@ export async function tailCommand(args: string[]): Promise<void> {
     console.error("Tailing events... (Ctrl+C to stop)");
   }
 
-  // Seed: get the latest event ID so we only show new events
+  // Seed: show last ~10 events for context (like `tail` convention)
   try {
-    const seedEvents = await omni.query({ ...filters, limit: 1 });
-    if (seedEvents.length > 0) {
-      lastEventId = seedEvents[0].event_id;
+    const seedEvents = await omni.query({ ...filters });
+    const recent = seedEvents.slice(-10);
+    for (const event of recent) {
+      if (jsonMode) {
+        console.log(formatEventJson(event));
+      } else {
+        console.log(formatEventCompact(event));
+      }
+    }
+    if (recent.length > 0) {
+      const newest = recent[recent.length - 1];
+      lastEventId = newest.event_id;
+      lastSeenTs = newest.ts;
     }
   } catch {
     // No events yet, that's fine
@@ -52,6 +63,9 @@ export async function tailCommand(args: string[]): Promise<void> {
   while (running) {
     try {
       const pollFilters: QueryFilters = { ...filters };
+      if (lastSeenTs) {
+        pollFilters.start_ts = lastSeenTs;
+      }
 
       const events = await omni.query(pollFilters);
 
