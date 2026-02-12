@@ -1,31 +1,24 @@
 # Omni
 
-**Agent-first observability for TypeScript projects.**
-
-The primary consumer of your events isn't a human staring at a dashboard — it's an LLM agent debugging a failure at 3am. Omni gives agents a structured protocol for emitting, querying, and acting on events. Humans get a CLI to observe what agents are doing.
-
-One envelope. Every signal — logs, errors, metrics, traces, decisions — same shape, same storage, same queries.
-
-## Quick Start
-
-```bash
-bunx omni init
-```
-
-That's it. Zero prompts, zero config. Your project now has a `.omni/` directory and you're ready to emit.
-
-### Programmatic (agent-written code)
+One envelope for every signal your software produces. Logs, errors, metrics, traces, LLM calls, decisions -- all the same shape, same storage, same queries.
 
 ```typescript
 import { createOmni } from 'omni-cli'
 
-const omni = createOmni()
+const omni = await createOmni()
+await omni.emit({ message: 'build started' })
+```
 
-// Simple log — 1 line, all required fields auto-filled
-omni.emit({ message: 'build started' })
+That's a complete event. Omni fills in the timestamp, machine ID, session context, and event ID. You provide the message. Everything else has sensible defaults.
 
-// Error with recovery instructions for the next agent
-omni.emit({
+The interesting part is what happens when things go wrong.
+
+## Errors as work orders
+
+Most observability tools treat errors as things for humans to read. A stack trace, a log line, maybe a Slack alert. Omni treats errors as structured instructions for the next agent.
+
+```typescript
+await omni.emit({
   kind: 'error',
   severity: 'error',
   message: 'Connection refused on port 5432',
@@ -37,122 +30,133 @@ omni.emit({
     ]
   }
 })
-
-// Query recent errors — structured, typed, ready for LLM consumption
-const errors = omni.query({ kind: 'error', since: '5m' })
 ```
 
-### CLI (human observation)
+The `data` field carries a contract: `retryable` tells the consumer whether to bother. `invariants_violated` says what assumption broke. `proposed_actions` is a typed discriminated union -- `tool_call`, `code_patch`, `prompt_patch`, or `alert` -- that tells the next agent exactly what to do.
 
-```bash
-# Emit from the terminal
-omni emit "deploy started" --kind log --severity info
+A `tool_call` action uses `tool_name` and `parameters`. Not `tool` and `args`. The types enforce this.
 
-# Stream events in real time
-omni tail
+When an agent queries for recent errors, it gets back machine-readable recovery instructions, not prose.
 
-# Query errors as JSON (pipe to an agent)
-omni query --kind error --json
+```typescript
+const errors = await omni.query({ kind: 'error', since: '5m' })
 ```
 
-## Why Agent-First?
+## The envelope
 
-Traditional observability assumes a human will read the logs. Omni assumes an agent will.
-
-**Error events are work orders.** They carry `retryable`, `invariants_violated`, and `proposed_actions` — structured instructions that another agent reads and acts on, not stack traces for a human to squint at.
-
-**Decision events are inter-agent messages.** When one agent decides to retry, patch code, or escalate, it emits a decision event with typed `proposed_actions` (`tool_call | code_patch | prompt_patch | alert`). The next agent picks it up.
-
-**The schema is the contract between three users:**
-
-| User | Role |
-|------|------|
-| **Developer** | Observes the system through the CLI |
-| **Coding agent** | Emits events as it works |
-| **Debugging agent** | Queries events, reads recovery instructions, acts |
-
-## Architecture
-
-Three layers, each useful on its own:
-
-```
-┌─────────────────────────────────────────────┐
-│  CLI                                        │
-│  omni init · omni emit · omni tail · query  │
-│  Consumer: humans                           │
-├─────────────────────────────────────────────┤
-│  Library                                    │
-│  createOmni() · .emit() · .query()          │
-│  Consumer: agent-written code               │
-├─────────────────────────────────────────────┤
-│  Protocol                                   │
-│  TypeScript types · Zod validation · .omni/ │
-│  Consumer: agents (discover the contract)   │
-└─────────────────────────────────────────────┘
-        │
-        ▼
-   Bun SQLite (WAL mode)
-```
-
-**Protocol** — Types, schema validation, and the `.omni/` directory convention. This is what agents read to understand the contract.
-
-**Library** — `createOmni()` returns an instance with `.emit()` and `.query()`. Zero-config. Bun SQLite under the hood.
-
-**CLI** — `omni init`, `omni emit`, `omni tail`, `omni query`. Human-facing tools for observation and debugging.
-
-## The Schema
-
-Every event is one JSON object with 11 required fields:
+Every event in Omni is one object with the same shape:
 
 ```typescript
 {
   schema_version: "2.0.0",
   ts: "2026-02-11T10:30:45.123Z",    // ISO 8601, UTC
-  event_id: "01JGXYZ123ABC...",       // ULID (sortable)
+  event_id: "01JGXYZ123ABC...",       // ULID, sortable
   machine:  { id: "mbp-16" },
   context:  { workspace, session, phase, actor },
   event:    { kind, severity, message }
 }
 ```
 
-Plus an optional `data` field — free-form, keyed by `event.kind`. This is where error contracts, decision payloads, metric values, and span metadata live. The base envelope never changes. Domain-specific richness lives in `data`.
+Eleven required fields across six top-level keys. An optional `data` field carries domain-specific payload keyed by `event.kind`. The envelope stays fixed. The richness lives in `data`.
 
-**One envelope everywhere.** A bash script emitting a log and a sophisticated agent emitting a decision with recovery actions use the same 11-field shape. The simplicity lives in the producer. The intelligence lives in the consumer.
+Ten event kinds ship with the schema: `log`, `error`, `metric`, `llm_call`, `decision`, `span`, `run`, `edit`, `note`, `session_summary`. The `kind` field is a string, not an enum -- you can extend it for your domain without touching core types.
 
-## Philosophy
+This matters because a bash script emitting a log and a multi-step agent emitting a decision with recovery actions use the same 11 fields. Same query interface. Same storage. The simplicity is in the producer. The intelligence is in the consumer.
 
-### Indie-first
+## Getting started
 
-Runs on a single laptop. No external services. No mandatory databases. Bun SQLite on disk is the default and may be all you ever need.
+```bash
+bunx omni init
+```
 
-### Local-first
+This creates a `.omni/` directory in your project with a config file and a SQLite database. No accounts, no services, no environment variables.
 
-Events live on disk. Cloud is an optional sync layer, never a dependency.
+### From code
 
-### Agent-native
+```typescript
+import { createOmni } from 'omni-cli'
 
-The metaprompt (`omni-metaprompt.md`) teaches any LLM how to extend omni for a new domain. Agents don't need documentation — they need a protocol they can discover and use programmatically. That's what `.omni/` provides.
+const omni = await createOmni()
 
-### Wheelbarrow to pickup truck
+// Defaults: kind="log", severity="info"
+await omni.emit({ message: 'build started' })
 
-Start simple. Evolve only as needed. Each stage delivers real value.
+// Override what you need
+await omni.emit({
+  kind: 'decision',
+  severity: 'info',
+  message: 'retrying after transient failure',
+  data: {
+    rationale: 'error was marked retryable',
+    proposed_actions: [
+      { type: 'tool_call', tool_name: 'run_build', parameters: { clean: true } }
+    ]
+  }
+})
 
-| Stage | What You Get |
-|-------|-------------|
-| **Wheelbarrow** | Local SQLite, basic emit/query, `omni tail` for inspection |
-| **Wagon** | Session management, structured error contracts, agent-consumable queries |
-| **Bakfiets** | Multi-machine sync, domain extensions via metaprompt, incident detection |
-| **Pickup truck** | Optional heavy backends (ClickHouse, Grafana), advanced analytics |
+// Query with time sugar
+const recent = await omni.query({ kind: 'error', since: '5m' })
+```
 
-You can stop at any point. Most indie projects never leave the wheelbarrow.
+`createOmni()` auto-discovers the `.omni/` directory, resolves config, and opens a SQLite connection. The `emit` method only requires `message` -- kind defaults to `"log"`, severity to `"info"`. Everything else is filled from config.
 
-## Source Documents
+### From the terminal
 
-| File | What It Is |
-|------|-----------|
-| [omni-spec.md](./omni-spec.md) | Full schema specification (v2.0.0) — the source of truth |
+```bash
+# Emit an event
+omni emit "deploy started" --kind log --severity info
+
+# Stream events as they arrive
+omni tail
+
+# Query errors, get JSON back (pipe to another tool)
+omni query --kind error --json
+
+# Filter by time
+omni query --since 1h --kind error
+```
+
+The CLI is for humans watching what agents are doing. The library is for agents doing the work. Same events, different interfaces.
+
+## Architecture
+
+```
+CLI        omni init / emit / tail / query     humans
+Library    createOmni() / .emit() / .query()   agent code
+Protocol   TypeScript types / Zod / .omni/     agents discover the contract
+           ───────────────────────────────
+Storage    Bun SQLite, WAL mode, local disk
+```
+
+**Protocol** is the foundation. TypeScript types with Zod validation define the event shape. The `.omni/` directory convention means any agent can discover the schema by looking at the filesystem. No documentation required -- the types are the documentation.
+
+**Library** is `createOmni()`, which returns an instance with `.emit()` and `.query()`. It handles config resolution, default filling, validation, and storage. Bun SQLite under the hood.
+
+**CLI** is four commands: `omni init`, `omni emit`, `omni tail`, `omni query`. Init sets up the project. Emit writes events from shell scripts. Tail streams in real time. Query filters and returns results as human-readable tables or newline-delimited JSON.
+
+Each layer works on its own. You can use the types without the library. You can use the library without the CLI. Most projects use all three.
+
+## Scaling: wheelbarrow to pickup truck
+
+Omni is designed to start small and grow only when you need it.
+
+**Wheelbarrow** -- Local SQLite, `emit`/`query`, `omni tail` for watching what's happening. This is where every project starts, and where most indie projects stay.
+
+**Wagon** -- Session management, structured error contracts with `proposed_actions`, filtered queries that agents consume programmatically.
+
+**Bakfiets** -- Multi-machine sync, domain extensions via the metaprompt, pattern detection across sessions.
+
+**Pickup truck** -- Optional heavy backends (ClickHouse, Grafana), cross-project analytics. You'll know when you need this, and nothing before it becomes wasted work.
+
+Each stage delivers value on its own. You don't build toward the pickup truck -- you use the wheelbarrow until it's not enough.
+
+## Source documents
+
+| File | Purpose |
+|------|---------|
+| [omni-spec.md](./omni-spec.md) | Full schema specification (v2.0.0), the source of truth |
 | [omni-schema.json](./omni-schema.json) | JSON Schema for validation |
-| [omni-metaprompt.md](./omni-metaprompt.md) | Agent guide for domain extensions |
+| [omni-metaprompt.md](./omni-metaprompt.md) | Teaches any LLM how to extend Omni for a new domain |
 
 ## License
 
