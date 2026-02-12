@@ -5,6 +5,7 @@ import { tmpdir } from "os";
 import { Omni } from "../omni";
 import { resolveConfig, findOmniDir } from "../config";
 import { createOmni } from "../omni";
+import { parseSince } from "../time";
 import type { OmniEvent, StorageAdapter, QueryFilters, SessionListFilters, SessionSummary } from "../../types";
 
 // =============================================================================
@@ -22,12 +23,16 @@ class MemoryAdapter implements StorageAdapter {
     this.events.push(...events);
   }
 
+  lastQueryFilters: QueryFilters = {};
+
   async *query(filters: QueryFilters): AsyncIterableIterator<OmniEvent> {
+    this.lastQueryFilters = filters;
     for (const event of this.events) {
       if (filters.kind && event.event.kind !== filters.kind) continue;
       if (filters.severity && event.event.severity !== filters.severity) continue;
       if (filters.workspace && event.context.workspace !== filters.workspace) continue;
       if (filters.session && event.context.session !== filters.session) continue;
+      if (filters.start_ts && event.ts < filters.start_ts) continue;
       if (filters.limit && (yield event, false)) break;
       yield event;
     }
@@ -287,6 +292,63 @@ describe("Omni.query", () => {
     const errors = await omni.query({ kind: "error" });
     expect(errors).toHaveLength(1);
     expect(errors[0].event.kind).toBe("error");
+  });
+
+  it("resolves since sugar to start_ts", async () => {
+    await omni.emit({ message: "test event" });
+
+    // Query with since — should resolve to start_ts before hitting storage
+    await omni.query({ since: "5m" });
+
+    // Verify the adapter received start_ts (not since)
+    expect(adapter.lastQueryFilters.start_ts).toBeDefined();
+    expect(adapter.lastQueryFilters.since).toBeUndefined();
+
+    // The resolved timestamp should be roughly 5 minutes ago
+    const resolved = new Date(adapter.lastQueryFilters.start_ts!).getTime();
+    const fiveMinAgo = Date.now() - 5 * 60 * 1000;
+    expect(Math.abs(resolved - fiveMinAgo)).toBeLessThan(2000); // within 2s tolerance
+  });
+
+  it("since takes precedence over start_ts", async () => {
+    await omni.emit({ message: "test event" });
+
+    const oldTs = "2020-01-01T00:00:00.000Z";
+    await omni.query({ since: "1h", start_ts: oldTs });
+
+    // since should override start_ts
+    const resolved = new Date(adapter.lastQueryFilters.start_ts!).getTime();
+    const oneHourAgo = Date.now() - 60 * 60 * 1000;
+    expect(Math.abs(resolved - oneHourAgo)).toBeLessThan(2000);
+  });
+});
+
+describe("parseSince", () => {
+  it("parses minutes", () => {
+    const result = parseSince("5m");
+    const expected = Date.now() - 5 * 60 * 1000;
+    expect(Math.abs(new Date(result).getTime() - expected)).toBeLessThan(1000);
+  });
+
+  it("parses hours", () => {
+    const result = parseSince("2h");
+    const expected = Date.now() - 2 * 60 * 60 * 1000;
+    expect(Math.abs(new Date(result).getTime() - expected)).toBeLessThan(1000);
+  });
+
+  it("parses days", () => {
+    const result = parseSince("1d");
+    const expected = Date.now() - 24 * 60 * 60 * 1000;
+    expect(Math.abs(new Date(result).getTime() - expected)).toBeLessThan(1000);
+  });
+
+  it("parses ISO timestamps", () => {
+    const iso = "2024-01-15T10:30:00.000Z";
+    expect(parseSince(iso)).toBe(iso);
+  });
+
+  it("throws on invalid input", () => {
+    expect(() => parseSince("invalid")).toThrow("Invalid time range");
   });
 });
 

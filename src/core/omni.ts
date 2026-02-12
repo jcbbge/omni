@@ -1,6 +1,7 @@
 import { ulid } from "ulid";
 import { resolveConfig, type ResolvedConfig, type CreateConfigOpts } from "./config";
 import { OmniEventSchema, type OmniEvent, type QueryFilters, type SessionListFilters, type SessionSummary, type StorageAdapter } from "../types";
+import { parseSince } from "./time";
 
 // =============================================================================
 // Partial event — what the user provides to emit()
@@ -105,10 +106,18 @@ export class Omni {
 
   /**
    * Query events from storage. Returns an array of events.
+   * Supports `since` sugar: "5m", "1h", "2d", or ISO timestamp → resolved to `start_ts`.
    */
   async query(filters: QueryFilters = {}): Promise<OmniEvent[]> {
+    // Resolve `since` → `start_ts` (since takes precedence)
+    const resolved = { ...filters };
+    if (resolved.since) {
+      resolved.start_ts = parseSince(resolved.since);
+      delete resolved.since;
+    }
+
     const results: OmniEvent[] = [];
-    for await (const event of this.storage.query(filters)) {
+    for await (const event of this.storage.query(resolved)) {
       results.push(event);
     }
     return results;

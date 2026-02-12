@@ -15,6 +15,8 @@ export const QueryFiltersSchema = z.object({
   severity: z.string().optional(),
   start_ts: z.string().optional(),
   end_ts: z.string().optional(),
+  /** Sugar: relative time like "5m", "1h", "2d" or ISO timestamp. Resolved to start_ts. */
+  since: z.string().optional(),
   tags: z.array(z.string()).optional(),
   limit: z.number().int().positive().optional(),
 });
