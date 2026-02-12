@@ -1,0 +1,19 @@
+{
+  "name": "omni-cli",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Agent-first observability tool for TypeScript/Bun projects",
+  "main": "src/index.ts",
+  "bin": {
+    "omni": "src/cli.ts"
+  },
+  "scripts": {
+    "dev": "bun run src/cli.ts",
+    "typecheck": "bun x tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.7"
+  }
+}
+

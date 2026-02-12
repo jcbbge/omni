@@ -1,3 +1,6 @@
+# Omni
+.omni/
+
 # Dependencies
 node_modules/
 .pnpm-store/
