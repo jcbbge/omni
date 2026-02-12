@@ -1,0 +1,212 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://omni-observability.dev/schemas/v2.0.0/event.json",
+  "title": "Omni Observability Event",
+  "description": "Schema for Omni observability events v2.0.0",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "ts",
+    "event_id",
+    "machine",
+    "context",
+    "event"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Semantic version of the schema",
+      "examples": ["2.0.0"]
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 timestamp with milliseconds and timezone (UTC)",
+      "examples": ["2026-02-11T10:30:45.123Z"]
+    },
+    "event_id": {
+      "type": "string",
+      "description": "Unique event identifier (ULID or UUID)",
+      "oneOf": [
+        {
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "ULID format (26 characters)"
+        },
+        {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "UUID v4 format"
+        }
+      ],
+      "examples": ["01JGXYZ123ABC456DEF789", "550e8400-e29b-41d4-a716-446655440000"]
+    },
+    "machine": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Short, user-defined machine identifier",
+          "examples": ["mbp-16", "homelab", "prod-web-01"]
+        },
+        "hostname": {
+          "type": "string",
+          "description": "Full hostname",
+          "examples": ["jcbbge-macbook.local", "prod-web-01.example.com"]
+        },
+        "os": {
+          "type": "string",
+          "description": "Operating system",
+          "examples": ["darwin", "linux", "windows"]
+        },
+        "arch": {
+          "type": "string",
+          "description": "CPU architecture",
+          "examples": ["arm64", "x64", "amd64"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "context": {
+      "type": "object",
+      "required": ["workspace", "session", "phase", "actor"],
+      "properties": {
+        "workspace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Logical workspace or domain",
+          "examples": ["personal", "project-x", "client-acme"]
+        },
+        "project": {
+          "type": "string",
+          "description": "Specific project name (optional)",
+          "examples": ["my-saas", "api-gateway"]
+        },
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Session identifier",
+          "examples": ["dev-2026-02-11-01", "monitor-2026-02-11", "prod-worker-2026-02-11-03"]
+        },
+        "phase": {
+          "type": "string",
+          "description": "Execution phase",
+          "examples": ["meta", "build", "prod", "test", "staging"]
+        },
+        "actor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Who or what generated the event",
+          "examples": ["builder", "worker", "user", "sys", "monitor", "ci_pipeline"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "required": ["kind", "severity", "message"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Event type (extensible)",
+          "examples": [
+            "llm_call",
+            "edit",
+            "run",
+            "error",
+            "metric",
+            "span",
+            "decision",
+            "note",
+            "session_summary",
+            "myapp:checkout_completed"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["debug", "info", "warn", "error", "critical"],
+          "description": "Log severity level"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Human-readable summary of the event"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Array of tags for filtering",
+          "examples": [["typescript", "web"], ["production", "critical"]]
+        }
+      },
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Category of source",
+          "examples": ["application", "system", "editor", "terminal", "browser"]
+        },
+        "name": {
+          "type": "string",
+          "description": "Specific tool or application name",
+          "examples": ["cursor", "ghostty", "chrome", "node"]
+        },
+        "version": {
+          "type": "string",
+          "description": "Version of the source application",
+          "examples": ["1.2.3", "0.1.0-beta"]
+        },
+        "pid": {
+          "type": "integer",
+          "description": "Process ID",
+          "examples": [12345]
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Current working directory",
+          "examples": ["/Users/jcbbge/Documents/project-x"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "data": {
+      "type": "object",
+      "description": "Free-form structured data specific to the event kind"
+    },
+    "parent": {
+      "type": "object",
+      "properties": {
+        "trace_id": {
+          "type": "string",
+          "description": "Distributed trace ID",
+          "examples": ["01JGXYZ123ABC456DEF789"]
+        },
+        "span_id": {
+          "type": "string",
+          "description": "Parent span ID",
+          "examples": ["01JGXYZ123ABC456DEF789"]
+        },
+        "session_id": {
+          "type": "string",
+          "description": "Parent session ID",
+          "examples": ["dev-2026-02-11-01"]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
